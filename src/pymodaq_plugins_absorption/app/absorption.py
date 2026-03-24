@@ -14,7 +14,11 @@ from pymodaq.utils.data import DataToExport, DataFromPlugins
 from pymodaq_gui.utils.custom_app import CustomApp
 from pymodaq_gui.plotting.data_viewers.viewer1D import Viewer1D
 from pymodaq_gui.utils.dock import DockArea, Dock
-from pymodaq_plugins_absorption.gui_utils import MainWindow, Custom_DAQ_Viewer
+from pymodaq.control_modules.daq_viewer import DAQ_Viewer
+from pymodaq.control_modules.daq_viewer_ui.viewer_selector import SelectedModule
+from pymodaq.control_modules.instruments import DAQTypesEnum
+#from pymodaq_plugins_absorption.gui_utils import Custom_DAQ_Viewer
+from pymodaq_plugins_absorption.gui_utils import MainWindow
 
 
 RAW             = 0
@@ -122,11 +126,12 @@ class SpectroApp(CustomApp):
 
         # separate window with raw detector data
         self.daq_viewer_area = DockArea()
-        self.detector = \
-            Custom_DAQ_Viewer(self.daq_viewer_area, title=self.plugin,
-                              no_continuous_saving=True)
-        self.detector.daq_type = 'DAQ1D'
-        self.detector.detector = self.plugin
+        self.detector = DAQ_Viewer(self.daq_viewer_area, title=self.plugin)
+        self.detector.detector = SelectedModule(DAQTypesEnum.DAQ1D, self.plugin)
+        ##self.detector.detector = SelectedModule(DAQTypesEnum.DAQ1D, 'Mock')
+        #self.detector = DAQ_Viewer(self.daq_viewer_area, title=self.plugin)
+        #self.detector.daq_type = 'DAQ1D'
+        #self.detector.detector = self.plugin
         self.detector.init_hardware()
 
         # is this the right place / way?
