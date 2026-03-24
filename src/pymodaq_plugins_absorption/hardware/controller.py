@@ -5,9 +5,9 @@ from threading import Thread
 
 class MockActuator:
 
-    def __init__(self):
-        self._target_value = 0
-        self._current_value = 0
+    def __init__(self, current=0):
+        self._target_value = current
+        self._current_value = current
     
     def move_at(self, value):
         self._target_value = value
@@ -35,11 +35,12 @@ class MockSpectrograph:
     wl_from: float = 300
     wl_to: float = 900
     absorption: float = 0.3
+    shutter_names = ['dark', 'excitation']
 
     def __post_init__(self):
         self.calculate_base_data()
-        self.shutter_open = True
         self.with_sample = True
+        self.shutter = { name: MockShutter() for name in self.shutter_names }
 
     def calculate_base_data(self):
         n_pix = self.n_pixels
@@ -66,7 +67,14 @@ class MockSpectrograph:
         return data, time.time()
 
     def grab_spectrum(self):
-        return self.simulate_spectrum(self.shutter_open, self.with_sample)
+        return self.simulate_spectrum(self.get_shutter_value('dark') > 1000,
+                                      self.with_sample)
+
+    def get_shutter_value(self, axis):
+        return self.shutter[axis].get_value()
+
+    def set_shutter_value(self, value, axis):
+        return self.shutter[axis].move_at(value)
 
 
 if __name__ == '__main__':
