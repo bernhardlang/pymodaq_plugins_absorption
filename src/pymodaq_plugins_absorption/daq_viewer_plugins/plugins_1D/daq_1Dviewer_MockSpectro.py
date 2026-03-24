@@ -108,11 +108,11 @@ class DAQ_1DViewer_MockSpectro(DAQ_Viewer_base):
         spectrum, time_stamp = self.controller.grab_spectrum()
 
         dfp_spectrum = \
-            DataFromPlugins(name='MockSpectro', data=spectrum, dim='Data1D',
+            DataFromPlugins(name='MockSpectro', data=[spectrum], dim='Data1D',
                             labels=['spectrum'], axes=[self.x_axis])
         dfp_time_stamp = \
-            DataFromPlugins(name='TimeStamp', data=time_stamp, dim='Data0D',
-                            labels=['time stamp'])
+            DataFromPlugins(name='TimeStamp', data=[np.array([time_stamp])],
+                            dim='Data0D', labels=['time stamp'])
         
         self.dte_signal.emit(DataToExport(name='spectrum',
                                           data=[dfp_spectrum, dfp_time_stamp]))
