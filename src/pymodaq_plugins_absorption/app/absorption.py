@@ -14,7 +14,7 @@ from pymodaq.utils.data import DataToExport, DataFromPlugins
 from pymodaq_gui.utils.custom_app import CustomApp
 from pymodaq_gui.plotting.data_viewers.viewer1D import Viewer1D
 from pymodaq_gui.utils.dock import DockArea, Dock
-from pymodaq_plugins_readspectro.gui_utils import MainWindow, Custom_DAQ_Viewer
+from pymodaq_plugins_absorption.gui_utils import MainWindow, Custom_DAQ_Viewer
 
 
 RAW             = 0
@@ -459,7 +459,8 @@ class SpectroApp(CustomApp):
 def main(prog):
     import sys, time
     from pymodaq_gui.utils.utils import mkQApp
-    from qtpy.QtCore import pyqtRemoveInputHook, QTimer
+#    from qtpy.QtCore import pyqtRemoveInputHook
+    from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QSplashScreen
 
 
@@ -488,7 +489,7 @@ def main(prog):
         splash.show()
 
     app = mkQApp(plugin)
-    pyqtRemoveInputHook() # needed for using pdb inside the qt eventloop
+#    pyqtRemoveInputHook() # needed for using pdb inside the qt eventloop
 
     mainwindow = MainWindow()
     dockarea = DockArea()
