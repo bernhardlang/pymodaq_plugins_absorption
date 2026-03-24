@@ -40,7 +40,7 @@ class MockSpectrograph:
     def __post_init__(self):
         self.calculate_base_data()
         self.with_sample = True
-        self.shutter = { name: MockShutter() for name in self.shutter_names }
+        self.shutter = { name: MockShutter(1200) for name in self.shutter_names }
 
     def calculate_base_data(self):
         n_pix = self.n_pixels
@@ -73,7 +73,7 @@ class MockSpectrograph:
     def get_shutter_value(self, axis):
         return self.shutter[axis].get_value()
 
-    def set_shutter_value(self, value, axis):
+    def set_shutter_value(self, axis, value):
         return self.shutter[axis].move_at(value)
 
 

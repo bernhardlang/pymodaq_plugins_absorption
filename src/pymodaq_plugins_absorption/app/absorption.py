@@ -18,7 +18,6 @@ from pymodaq.control_modules.daq_viewer import DAQ_Viewer
 from pymodaq.control_modules.daq_viewer_ui.viewer_selector import SelectedModule
 from pymodaq.control_modules.instruments import DAQTypesEnum
 #from pymodaq_plugins_absorption.gui_utils import Custom_DAQ_Viewer
-from pymodaq_plugins_absorption.gui_utils import MainWindow
 
 
 RAW             = 0
@@ -79,9 +78,6 @@ class SpectroApp(CustomApp):
 #        self.delimiter = '\t'
         self.delimiter = ','
 
-        if main_window is not None:
-            main_window.set_shutdown_callback(self.quit_function)
-
     def setup_docks(self):
         # left column: essential parameters at top, small plots for dark and
         # reference signals
@@ -128,10 +124,6 @@ class SpectroApp(CustomApp):
         self.daq_viewer_area = DockArea()
         self.detector = DAQ_Viewer(self.daq_viewer_area, title=self.plugin)
         self.detector.detector = SelectedModule(DAQTypesEnum.DAQ1D, self.plugin)
-        ##self.detector.detector = SelectedModule(DAQTypesEnum.DAQ1D, 'Mock')
-        #self.detector = DAQ_Viewer(self.daq_viewer_area, title=self.plugin)
-        #self.detector.daq_type = 'DAQ1D'
-        #self.detector.detector = self.plugin
         self.detector.init_hardware()
 
         # is this the right place / way?
@@ -143,11 +135,11 @@ class SpectroApp(CustomApp):
     def setup_actions(self):
         self.add_action('acquire', 'Acquire', 'run2',
                         "Acquire", checkable=False, toolbar=self.toolbar)
-        self.add_action('stop', 'Stop', 'stop',
+        self.add_action('stop', 'Stop', 'stop2',
                         "Stop", checkable=False, toolbar=self.toolbar)
-        self.add_action('background', 'Take Background', './half-moon.png',
+        self.add_action('background', 'Take Background', 'brightness_3',
                         "Take Background", checkable=False, toolbar=self.toolbar)
-        self.add_action('reference', 'Take Reference', './sun.png',
+        self.add_action('reference', 'Take Reference', 'lightbulb',
                         "Take Reference", checkable=False, toolbar=self.toolbar)
         self.add_action('save', 'Save', 'SaveAs', "Save current data",
                         checkable=False, toolbar=self.toolbar)        
@@ -351,8 +343,8 @@ class SpectroApp(CustomApp):
     def take_background(self):
         """Grab one background spectrum."""
 
-        if hasattr(self.detector.controller, "open_dark_shutter"):
-            self.detector.controller.open_dark_shutter(False)
+        if hasattr(self.detector.controller, "set_shutter_value"):
+            self.detector.controller.set_shutter_value('dark', 0)
 
         self.n_back = self.settings.child('back_averaging').value()
         for i in range(0, self.n_back):
@@ -367,14 +359,13 @@ class SpectroApp(CustomApp):
                               dim='Data1D', labels=['background', 'error'])
         self.spectrum_viewer.show_data(dfp)
         self.background_viewer.show_data(dfp)
-        if hasattr(self.detector.controller, "open_dark_shutter"):
-            self.detector.controller.open_dark_shutter(True)
+        if hasattr(self.detector.controller, "set_shutter_value"):
+            self.detector.controller.set_shutter_value('dark', 1200)
 
     def take_reference(self):
         """Grab one reference spectrum."""
 
-        if hasattr(self.detector.controller, "set_reference_switch"):
-            self.detector.controller.set_reference_switch(True)
+        self.detector.controller.with_sample = False
 
         self.n_ref = self.settings.child('ref_averaging').value()
 
@@ -397,8 +388,7 @@ class SpectroApp(CustomApp):
                               dim='Data1D', labels=['reference', 'error'])
         self.raw_data_viewer.show_data(dfp)
 
-        if hasattr(self.detector.controller, "set_reference_switch"):
-            self.detector.controller.set_reference_switch(False)
+        self.detector.controller.with_sample = True
 
     def save_current_data(self):
         """Save dat currently displayed on the main plot."""
@@ -470,7 +460,6 @@ def main(prog):
 
 
     app = QApplication(sys.argv)
-#    app.processEvents()
 
     show_splash = True
     plugin = 'Avantes'
@@ -496,7 +485,7 @@ def main(prog):
     app = mkQApp(plugin)
 #    pyqtRemoveInputHook() # needed for using pdb inside the qt eventloop
 
-    mainwindow = MainWindow()
+    mainwindow = QMainWindow()
     dockarea = DockArea()
     mainwindow.setCentralWidget(dockarea)
 
