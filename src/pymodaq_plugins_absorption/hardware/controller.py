@@ -1,4 +1,5 @@
 import numpy as np
+import time
 from dataclasses import dataclass
 from threading import Thread
 
@@ -28,7 +29,7 @@ class MockSpectrograph:
     n_pixels: int = 1024
     readout_noise: int = 4
     dark_level: float = 150
-    light_level: float = 32000
+    light_level: float = 500
     pe_per_lsb: float = 18.3
     adc_bits: int = 16
     wl_from: float = 300
@@ -42,25 +43,30 @@ class MockSpectrograph:
 
     def calculate_base_data(self):
         n_pix = self.n_pixels
-        self.wavelengths = np.linspace(wl_from, wl_to, n_pix)
+        self.wavelengths = np.linspace(self.wl_from, self.wl_to, n_pix)
         self.pixels = np.linspace(0, n_pix - 1, n_pix)
-        self.spectrum = np.exp(-((pixels - n_pix / 2) / (n_pix / 3))**4)
+        self.spectrum = np.exp(-((self.pixels - n_pix / 2) / (n_pix / 3))**4)
         self.absorption = \
-            self.absorption * np.exp(-((pix - n_pix / 4) / (n_pix / 8))**2)
+            self.absorption \
+            * np.exp(-((self.pixels - n_pix / 4) / (n_pix / 8))**2)
 
-    def simulate_spectrum(self, shutter_open):
-        time.sleep(self.integration_time)
-        data = np.random.normal(loc=self.dark_level * integration, scale=readout,
-                                size=self.n_pixels)
+    def simulate_spectrum(self, shutter_open: bool, sample: bool):
+        time.sleep(self.integration_time * 1e-6)
+        data = np.random.normal(loc=self.dark_level * self.integration_time,
+                                scale=self.readout_noise, size=self.n_pixels)
         if shutter_open:
-            pe_per_lsb = self.pe_per_lsb
             light = self.spectrum * self.light_level * self.integration_time \
                 * self.pe_per_lsb
-            data += (data + np.random.poisson(light)) / self.pe_per_lsb
+            if sample:
+                light *= np.pow(10, -self.absorption)
+            data += np.random.poisson(light) / self.pe_per_lsb
         max_adc = 1 << self.adc_bits
         data = np.where(data < max_adc, np.floor(data), max_adc)
 
         return data, time.time()
+
+    def grab_spectrum(self):
+        return self.simulate_spectrum(self.shutter_open, self.with_sample)
 
 
 if __name__ == '__main__':
@@ -68,47 +74,31 @@ if __name__ == '__main__':
     spectrograph = MockSpectrograph()
 
     plt.plot(spectrograph.spectrum)
-    plt.legend(['light spectrum'])
+    plt.title('light spectrum')
     plt.show()
 
-    return
-    sig_p, ref_p = spectrograph.calculate_scan(delay=0, polarizer_angle=0,
-                                               excitation=True, probe=True)
-    plt.plot(sig_p)
-    plt.plot(ref_p)
-    plt.title('Pumped')
+    dark, time_stamp = \
+        spectrograph.simulate_spectrum(shutter_open=False, sample=False)
+    plt.plot(dark)
+    plt.title('dark')
     plt.show()
 
-    sig_0, ref_0 = spectrograph.calculate_scan(delay=0, polarizer_angle=0,
-                                         excitation=False, probe=True)
-    plt.plot(sig_0)
-    plt.plot(ref_0)
-    plt.title('Unpumped')
+    data, time_stamp = \
+        spectrograph.simulate_spectrum(shutter_open=True, sample=False)
+    plt.plot(data)
+    reference = data - dark
+    plt.plot(reference)
+    plt.legend(['raw', 'dark sutracted'])
     plt.show()
 
-    sig_s, ref_s = spectrograph.calculate_scan(delay=0, polarizer_angle=0,
-                                         excitation=True, probe=False)
-    plt.plot(sig_s)
-    plt.plot(ref_s)
-    plt.title('Scatter')
+    data, time_stamp = \
+        spectrograph.simulate_spectrum(shutter_open=True, sample=True)
+    plt.plot(data)
+    signal = data - dark
+    plt.plot(data - dark)
+    plt.legend(['raw through sample', 'dark sutracted'])
     plt.show()
 
-    sig_d, ref_d = spectrography.calculate_scan(delay=0, polarizer_angle=0,
-                                         excitation=False, probe=False)
-    plt.plot(sig_d)
-    plt.plot(ref_d)
-    plt.title('Dark')
-    plt.show()
-
-    sig_p = sig_p - sig_d.astype(float)
-    sig_0 = sig_0 - sig_d.astype(float)
-    ref_p = ref_p - ref_d.astype(float)
-    ref_0 = ref_0 - ref_d.astype(float)
-    plt.plot(sig_p)
-    plt.plot(sig_0)
-    plt.show()
-    
-    ta = -np.log10((sig_p * ref_0) / (sig_0 * ref_p))
-    plt.plot(ta)
-    plt.title('TA')
+    plt.plot(-np.log10(signal / reference))
+    plt.title('absorption')
     plt.show()
