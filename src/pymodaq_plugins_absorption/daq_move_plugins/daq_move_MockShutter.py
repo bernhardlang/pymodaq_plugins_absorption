@@ -90,7 +90,7 @@ class DAQ_Move_MockShutter(DAQ_Move_base):
         self.target_value = value
         value = self.set_position_with_scaling(value)
         axis = self.settings['multiaxes', 'axis']
-        self.controller.set_shutter_value(value.value(self.axis_unit), axis)
+        self.controller.set_shutter_value(axis, value.value(self.axis_unit))
         self.emit_status(ThreadCommand('Update_Status',
                                        ['Moved shutter %s' % axis]))
 
