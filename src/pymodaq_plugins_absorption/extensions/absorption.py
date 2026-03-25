@@ -14,6 +14,11 @@ from pymodaq_gui.plotting.data_viewers.viewer1D import Viewer1D
 from pymodaq.extensions.custom_ext import CustomExt
 from pymodaq.utils.managers.modules.utils import ModuleType
 from pymodaq.control_modules.daq_viewer import DAQ_Viewer
+from pymodaq.utils.data import DataFromPlugins
+#from pymodaq.utils.data import DataToExport
+
+from qtpy.QtCore import QByteArray, QSettings, QTimer
+
 
 from pymodaq_plugins_absorption.utils import Config as PluginConfig
 
@@ -23,7 +28,7 @@ main_config = Config()
 plugin_config = PluginConfig()
 
 EXTENSION_NAME = 'Absorption'
-CLASS_NAME = 'AbsorptionExtension'
+CLASS_NAME = 'Absorption'
 
 RAW             = 0
 WITH_BACKGROUND = 1
@@ -33,7 +38,7 @@ ABSORPTION      = 2
 
 # todo: modify the name of this class to reflect its application and change the
 # name in the main method at the end of the script
-class AbsorptionExtension(CustomExt):
+class Absorption(CustomExt):
 
     # todo: if you wish to create custom Parameter and corresponding widgets. These will be
     # automatically added as children of self.settings. Morevover, the self.settings_tree will
@@ -65,10 +70,28 @@ class AbsorptionExtension(CustomExt):
         ]
 
 
+    # TODO settings
+
     def __init__(self, parent: gutils.DockArea, dashboard):
         self.detector: DAQ_Viewer = None
+
+        self.have_background = False
+        self.have_reference = False
+        self.acquiring = False
         super().__init__(parent, dashboard)
         self.setup_ui()
+        self.measurement_mode = \
+            self.measurement_modes[self.settings['measurement_mode']]
+
+        # keep screen geometry between runs, should be integrated into
+        # PyMoDAQ settings. Is anyway kind of messy because Qt and
+        # pyqtgraph don't handle the matter very consistently.
+        self.settings_entries = [param['name'] for param in self.params]
+        self.qt_settings = QSettings("chiphy", EXTENSION_NAME)
+        self.read_settings(self.qt_settings)
+
+        # PyMoDAQ way of doing?
+        self.adjust_actions()
 
     def do_things_after_preset_set(self, preset_name: str):
         self.modules_manager.actuators_all = \
@@ -85,10 +108,8 @@ class AbsorptionExtension(CustomExt):
         self.raw_data_viewer.show_data(dte.get_data_from_dim(DataDim.Data1D)[0])
 
     def take_background(self):
-        pass
         self.configurator.entry = 'background'
         self.configurator.execute_entry()
-
         if self.configurator.entry_applied:
             self.detector.snap()
 
@@ -97,7 +118,6 @@ class AbsorptionExtension(CustomExt):
         # reference signals
         # main area for current data
         self.create_dashboard_toolbar()
-
 
         # top left, essential parameters
         self.docks['settings'] = Dock('Application Settings')
@@ -155,7 +175,7 @@ class AbsorptionExtension(CustomExt):
     def connect_things(self):
         #self.quit_action.triggered.connect(self.mainwindow.close)
         # self.connect_action('save', self.save_current_data)
-        # self.connect_action('show', self.show_detector)
+        self.connect_action('show', self.show_detector)
         self.connect_action('acquire', self.start_acquiring)
         self.connect_action('stop', self.stop_acquiring)
         self.connect_action('background', self.take_background)
@@ -196,7 +216,9 @@ class AbsorptionExtension(CustomExt):
             self.adjust_operation()
             self.adjust_actions()
 
-###
+    def quit_fun(self):
+        self.write_settings(self.qt_settings)
+
     def read_settings(self, qt_settings):
         geometry = self.qt_settings.value("geometry", QtCore.QByteArray())
         self.mainwindow.restoreGeometry(geometry)
@@ -227,6 +249,9 @@ class AbsorptionExtension(CustomExt):
         for name in self.settings_entries:
             qt_settings.setValue(name, self.settings[name])
         
+    def show_detector(self, status):
+        self.daq_viewer_area.setVisible(status)
+
     def adjust_operation(self):
         """Stop acquisition if background / reference is missing but needed"""
         if self.measurement_mode < WITH_BACKGROUND:
@@ -455,7 +480,7 @@ def main():
     win, dashboard = create_load_dashboard()
     win.mainwindow.setVisible(False)
 
-    win_ext, scan = create_extension(dashboard, AbsorptionExtension)
+    win_ext, scan = create_extension(dashboard, Absorption)
     win_ext.show()
 
     sys.exit(app.exec())

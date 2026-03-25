@@ -52,7 +52,6 @@ class MockSpectrograph:
             * np.exp(-((self.pixels - n_pix / 4) / (n_pix / 8))**2)
 
     def simulate_spectrum(self, shutter_open: bool, sample: bool):
-        time.sleep(self.integration_time * 1e-6)
         data = np.random.normal(loc=self.dark_level * self.integration_time,
                                 scale=self.readout_noise, size=self.n_pixels)
         if shutter_open:
@@ -67,6 +66,7 @@ class MockSpectrograph:
         return data, time.time()
 
     def grab_spectrum(self):
+        time.sleep(max(self.integration_time * 1e-6, 0.001))
         return self.simulate_spectrum(self.get_shutter_value('dark') > 1000,
                                       self.with_sample)
 
