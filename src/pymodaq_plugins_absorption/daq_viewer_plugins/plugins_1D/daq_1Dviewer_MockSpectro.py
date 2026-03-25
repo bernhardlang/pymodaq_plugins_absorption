@@ -80,19 +80,12 @@ class DAQ_1DViewer_MockSpectro(DAQ_Viewer_base):
             self.controller = MockSpectrograph()
             self.x_axis = Axis(label='Wavelength', units='nm',
                                 data=self.controller.wavelengths, index=0)
-            #dfp = DataFromPlugins(name='MockSpectro',
-            #                      data=[np.zeros(len(self.wavelengths))],
-            #                      dim='Data1D', axes=[self.x_axis],
-            #                      labels=['MockSpectro-Signal'])
-            #self.dte_signal_temp.emit(DataToExport(name='MockSpectro',
-            #                                       data=[dfp]))
 
         return "MockSpectro initialised", True
 
     def close(self):
         """Terminate the communication protocol"""
 
-        #self.controller.close_communication()
         initialized = False
 
     def grab_data(self, Naverage=1, **kwargs):

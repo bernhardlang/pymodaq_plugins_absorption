@@ -14,7 +14,7 @@ from pymodaq_gui.plotting.data_viewers.viewer1D import Viewer1D
 from pymodaq.extensions.custom_ext import CustomExt
 from pymodaq.utils.managers.modules.utils import ModuleType
 from pymodaq.control_modules.daq_viewer import DAQ_Viewer
-from pymodaq.utils.data import DataFromPlugins
+from pymodaq.utils.data import DataFromPlugins, Axis
 #from pymodaq.utils.data import DataToExport
 
 from qtpy.QtCore import QByteArray, QSettings, QTimer
@@ -103,6 +103,9 @@ class Absorption(CustomExt):
             self.modules_manager.get_mod_from_name('Spectrometer',
                                                    ModuleType.Detector)
         self.detector.grab_done_signal.connect(self.take_data)
+        # ok here?
+        self.x_axis = Axis(label='Wavelength', units='nm',
+                           data=self.detector.controller.wavelengths, index=0)
 
     def take_data(self, dte: DataToExport):
         self.raw_data_viewer.show_data(dte.get_data_from_dim(DataDim.Data1D)[0])
@@ -301,8 +304,6 @@ class Absorption(CustomExt):
         return n_samples + 1
 
     def take_data(self, data: DataToExport):
-        data1D = data.get_data_from_dim('Data1D')
-        self.wavelengths = data1D.data[0].axes[0]
         self.n_samples = self.accumulate_data(data[0][0], self.n_samples)
         if self.n_samples <= self.n_average:
             return
@@ -318,8 +319,8 @@ class Absorption(CustomExt):
         self.mean_signal = self.mean_raw - self.background
         self.error_signal = np.sqrt(self.error_raw**2 + self.error_background**2)
         if self.measurement_mode == WITH_BACKGROUND:
-            self.show_data(self.mean_signal, self.error_signal,
-                           'signal', self.mean_raw)
+            self.show_data(self.mean_signal, self.error_signal, 'signal',
+                           self.mean_raw)
         else: # self.measurement_mode == ABSORPTION:
             valid_mask = \
                 np.logical_and(self.mean_signal > 0, self.reference_valid_mask)
@@ -339,7 +340,7 @@ class Absorption(CustomExt):
 
     def show_data(self, mean, error, name, raw=None, reference=None):
         dfp = DataFromPlugins(name=name, data=[mean, error], dim='Data1D',
-                              labels=[name, 'error'], axes=[self.wavelengths])
+                              labels=[name, 'error'], axes=[self.x_axis])
         self.spectrum_viewer.show_data(dfp)
         if raw is not None:
             data = [raw]
@@ -348,7 +349,7 @@ class Absorption(CustomExt):
                 data.append(reference)
                 labels.append('reference')
             dfp = DataFromPlugins(name='raw', data=data, dim='Data1D',
-                                  labels=labels, axes=[self.wavelengths])
+                                  labels=labels, axes=[self.x_axis])
             self.raw_data_viewer.show_data(dfp)
 
     def start_acquiring(self):
@@ -383,9 +384,11 @@ class Absorption(CustomExt):
             self.average_data(self.sum_data, self.squares_data, self.n_back)
         self.have_background = True
         self.adjust_actions()
-        dfp = DataFromPlugins(name='Avantes',
+# temp, move this to take data, recover wl from plugin data
+        dfp = DataFromPlugins(name='Spectrograph',
                               data=[self.background, self.error_background],
-                              dim='Data1D', labels=['background', 'error'])
+                              dim='Data1D', labels=['background', 'error'],
+                              axes=[self.x_axis])
         self.spectrum_viewer.show_data(dfp)
         self.background_viewer.show_data(dfp)
         if hasattr(self.detector.controller, "set_shutter_value"):
@@ -408,13 +411,15 @@ class Absorption(CustomExt):
         self.reference_valid_mask = self.reference > 0
         self.have_reference = True
         self.adjust_actions()
-        dfp = DataFromPlugins(name='Avantes',
+        dfp = DataFromPlugins(name='Spectrograph',
                               data=[self.reference, self.error_reference],
-                              dim='Data1D', labels=['reference', 'error'])
+                              dim='Data1D', labels=['reference', 'error'],
+                              axes=[self.x_axis])
         self.spectrum_viewer.show_data(dfp)
-        dfp = DataFromPlugins(name='Avantes',
+        dfp = DataFromPlugins(name='Spectrograph',
                               data=[self.reference, self.error_reference],
-                              dim='Data1D', labels=['reference', 'error'])
+                              dim='Data1D', labels=['reference', 'error'],
+                              axes=[self.x_axis])
         self.raw_data_viewer.show_data(dfp)
 
         self.detector.controller.with_sample = True
