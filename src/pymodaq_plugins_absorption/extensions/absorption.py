@@ -19,8 +19,11 @@ from pymodaq.utils.data import DataFromPlugins, Axis
 
 from qtpy.QtCore import QByteArray, QSettings, QTimer
 
-
 from pymodaq_plugins_absorption.utils import Config as PluginConfig
+from pymodaq_plugins_absorption.daq_move_plugins.daq_move_AcquisitionMode \
+    import acquisition_modes, ACQUIRE_SPECTRUM, ACQUIRE_BACKGROUND, \
+    ACQUIRE_REFERENCE
+
 
 logger = set_logger(get_module_name(__file__))
 
@@ -70,7 +73,12 @@ class Absorption(CustomExt):
         ]
 
 
-    # TODO settings
+    # separate settings for detector
+    # geometry saving in PyMoDAQ config folder
+    # wavelength in do_things_after_preset_set?
+    # adjust menu bars
+    # EXTENSION_NAME / CLASS_NAME
+    # chose detector by menu <-> hard coded name
 
     def __init__(self, parent: gutils.DockArea, dashboard):
         self.detector: DAQ_Viewer = None
@@ -78,10 +86,13 @@ class Absorption(CustomExt):
         self.have_background = False
         self.have_reference = False
         self.acquiring = False
+        #self.n_samples = 0
         super().__init__(parent, dashboard)
         self.setup_ui()
         self.measurement_mode = \
             self.measurement_modes[self.settings['measurement_mode']]
+        self.acquisition_mode = ACQUIRE_SPECTRUM
+        self.n_average = [100, 100, 100]
 
         # keep screen geometry between runs, should be integrated into
         # PyMoDAQ settings. Is anyway kind of messy because Qt and
@@ -107,14 +118,12 @@ class Absorption(CustomExt):
         self.x_axis = Axis(label='Wavelength', units='nm',
                            data=self.detector.controller.wavelengths, index=0)
 
-    def take_data(self, dte: DataToExport):
-        self.raw_data_viewer.show_data(dte.get_data_from_dim(DataDim.Data1D)[0])
-
-    def take_background(self):
-        self.configurator.entry = 'background'
-        self.configurator.execute_entry()
-        if self.configurator.entry_applied:
-            self.detector.snap()
+        self.acquisition_mode_hook = \
+            self.modules_manager.get_mod_from_name('acquisition-mode',
+                                                   ModuleType.Actuator)
+        self.acquisition_mode = ACQUIRE_SPECTRUM
+        self.acquisition_mode_hook.controller.mode_changed\
+                                        .connect(self.set_acquisition_mode)
 
     def setup_docks(self):
         # left column: essential parameters at top, small plots for dark and
@@ -178,13 +187,11 @@ class Absorption(CustomExt):
     def connect_things(self):
         #self.quit_action.triggered.connect(self.mainwindow.close)
         # self.connect_action('save', self.save_current_data)
-        self.connect_action('show', self.show_detector)
+        #self.connect_action('show', self.show_detector)
         self.connect_action('acquire', self.start_acquiring)
         self.connect_action('stop', self.stop_acquiring)
-        self.connect_action('background', self.take_background)
-        self.connect_action('reference', self.take_reference)
-        pass
-
+        self.connect_action('background', self.measure_background)
+        self.connect_action('reference', self.measure_reference)
 
     def setup_menu(self, menubar: QtWidgets.QMenuBar = None):
         file_menu = self.mainwindow.menuBar().addMenu('File')
@@ -206,12 +213,14 @@ class Absorption(CustomExt):
             self.adjust_actions()
 
         if param.name() == "averaging":
-            self.average = param.value()
-        if param.name() == "pymo_averaging":
+            self.n_average[0] = param.value()
+        elif param.name() == "pymo_averaging":
             self.detector.settings.child('main_settings', 'Naverage') \
                                          .setValue(param.value())
         elif param.name() == "back_averaging":
-            self.background_average = param.value()
+            self.n_average[1] = param.value()
+        elif param.name() == "ref_averaging":
+            self.n_average[2] = param.value()
         elif param.name() == "measurement_mode":
             self.measurement_mode = self.measurement_modes[param.value()]
 
@@ -288,6 +297,123 @@ class Absorption(CustomExt):
             self._actions["background"].setEnabled(True)
             self._actions["reference"].setEnabled(self.have_background)
 
+    def set_acquisition_mode(self, mode: int):
+        # could we have a racing condition here?
+        print(f'set mode to {mode}')
+        if self.acquisition_mode != mode:
+            self.acquisition_mode = mode
+            self.detector.stop_grab()
+            self.n_samples = 0
+
+    def measure_background(self):
+        self.configurator.entry = 'background'
+        self.configurator.execute_entry()
+        if self.configurator.entry_applied:
+            self.detector.grab()
+
+    def measure_reference(self):
+        self.detector.controller.with_sample = False
+        self.configurator.entry = 'reference'
+        self.configurator.execute_entry()
+        if self.configurator.entry_applied:
+            self.detector.grab()
+
+    def start_acquiring(self):
+        """Start acquisition"""
+
+        self.docks['settings'].setEnabled(False)
+        self._actions["acquire"].setEnabled(False)
+        self._actions["stop"].setEnabled(True)
+        self.acquiring = True
+        self.n_samples = 0
+        self.detector.controller.with_sample = True
+        self.configurator.entry = 'spectrum'
+        self.configurator.execute_entry()
+        if self.configurator.entry_applied:
+            self.detector.grab()
+
+    def stop_acquiring(self):
+        self.docks['settings'].setEnabled(True)
+        self._actions["acquire"].setEnabled(True)
+        self._actions["stop"].setEnabled(False)
+        self.acquiring = False
+        self.detector.stop_grab()
+
+    def take_data(self, data: DataToExport):
+        self.n_samples = self.accumulate_data(data[0][0], self.n_samples)
+        if self.n_samples <= self.n_average[self.acquisition_mode]:
+            return
+
+        mean_raw, error_raw = \
+            self.average_data(self.sum_data, self.squares_data, self.n_samples)
+        self.n_samples = 0
+
+        if self.acquisition_mode == ACQUIRE_SPECTRUM:
+            self.take_spectrum_data(mean_raw, error_raw)
+            return
+
+        if self.acquisition_mode == ACQUIRE_BACKGROUND:
+            self.take_background_data(mean_raw, error_raw)
+        elif self.acquisition_mode == ACQUIRE_REFERENCE:
+            self.take_reference_data(mean_raw, error_raw)
+
+        self.detector.stop_grab()
+        self.adjust_actions()
+
+    def take_background_data(self, mean_raw: np.ndarray, error_raw: np.ndarray):
+        self.background = mean_raw
+        self.error_background = error_raw
+        self.have_background = True
+        dfp = DataFromPlugins(name='Spectrograph',
+                              data=[self.background, self.error_background],
+                              dim='Data1D', labels=['background', 'error'],
+                              axes=[self.x_axis])
+        self.spectrum_viewer.show_data(dfp)
+        self.background_viewer.show_data(dfp)
+
+    def take_reference_data(self, mean: np.ndarray, error: np.ndarray):
+        self.reference = mean - self.background
+        self.reference_valid_mask = self.reference > 0
+        self.error_reference = error
+        self.have_reference = True
+        dfp = DataFromPlugins(name='Spectrograph',
+                              data=[self.reference, self.error_reference],
+                              dim='Data1D', labels=['reference', 'error'],
+                              axes=[self.x_axis])
+        self.spectrum_viewer.show_data(dfp)
+        dfp = DataFromPlugins(name='Spectrograph',
+                              data=[self.reference, self.error_reference],
+                              dim='Data1D', labels=['reference', 'error'],
+                              axes=[self.x_axis])
+        self.raw_data_viewer.show_data(dfp)
+
+    def take_spectrum_data(self, mean_raw: np.ndarray, error_raw: np.ndarray):
+        if self.measurement_mode == RAW:
+            self.show_data(mean_raw, error_raw, 'raw')
+            return
+
+        self.mean_signal = mean_raw - self.background
+        self.error_signal = np.sqrt(error_raw**2 + self.error_background**2)
+        if self.measurement_mode == WITH_BACKGROUND:
+            self.show_data(self.mean_signal, self.error_signal, 'signal',
+                           mean_raw)
+        else: # self.measurement_mode == ABSORPTION:
+            valid_mask = \
+                np.logical_and(self.mean_signal > 0, self.reference_valid_mask)
+            self.absorption = \
+                np.where(valid_mask,
+                         -np.log10(self.mean_signal / self.reference), 0)
+            self.error_absorption = \
+                1 / np.log(10) \
+                * np.sqrt((error_raw / self.mean_signal)**2
+                          + ((self.error_reference + self.error_background)
+                             / self.reference)**2
+                          + (1 / self.mean_signal - 1 / self.reference)**2
+                            * self.error_background)
+
+            self.show_data(self.absorption, self.error_absorption, 'absorption',
+                           mean_raw, self.reference)
+
     def average_data(self, sum_data, squares_data, samples):
         mean = sum_data / samples
         error = np.sqrt((samples * squares_data - sum_data**2)
@@ -303,41 +429,6 @@ class Absorption(CustomExt):
             self.squares_data = data**2
         return n_samples + 1
 
-    def take_data(self, data: DataToExport):
-        self.n_samples = self.accumulate_data(data[0][0], self.n_samples)
-        if self.n_samples <= self.n_average:
-            return
-
-        self.mean_raw, self.error_raw = \
-            self.average_data(self.sum_data, self.squares_data, self.n_samples)
-        self.n_samples = 0
-
-        if self.measurement_mode == RAW:
-            self.show_data(self.mean_raw, self.error_raw, 'raw')
-            return
-
-        self.mean_signal = self.mean_raw - self.background
-        self.error_signal = np.sqrt(self.error_raw**2 + self.error_background**2)
-        if self.measurement_mode == WITH_BACKGROUND:
-            self.show_data(self.mean_signal, self.error_signal, 'signal',
-                           self.mean_raw)
-        else: # self.measurement_mode == ABSORPTION:
-            valid_mask = \
-                np.logical_and(self.mean_signal > 0, self.reference_valid_mask)
-            self.absorption = \
-                np.where(valid_mask,
-                         -np.log10(self.mean_signal / self.reference), 0)
-            self.error_absorption = \
-                1 / np.log(10) \
-                * np.sqrt((self.error_raw / self.mean_signal)**2
-                          + ((self.error_reference + self.error_background)
-                             / self.reference)**2
-                          + (1 / self.mean_signal - 1 / self.reference)**2
-                            * self.error_background)
-
-            self.show_data(self.absorption, self.error_absorption, 'absorption',
-                           self.mean_raw, self.reference)
-
     def show_data(self, mean, error, name, raw=None, reference=None):
         dfp = DataFromPlugins(name=name, data=[mean, error], dim='Data1D',
                               labels=[name, 'error'], axes=[self.x_axis])
@@ -351,78 +442,6 @@ class Absorption(CustomExt):
             dfp = DataFromPlugins(name='raw', data=data, dim='Data1D',
                                   labels=labels, axes=[self.x_axis])
             self.raw_data_viewer.show_data(dfp)
-
-    def start_acquiring(self):
-        """Start acquisition"""
-
-        self.docks['settings'].setEnabled(False)
-        self._actions["acquire"].setEnabled(False)
-        self._actions["stop"].setEnabled(True)
-        self.acquiring = True
-        self.n_average = self.settings.child('averaging').value()
-        self.n_samples = 0
-        self.detector.grab()
-
-    def stop_acquiring(self):
-        self.docks['settings'].setEnabled(True)
-        self._actions["acquire"].setEnabled(True)
-        self._actions["stop"].setEnabled(False)
-        self.acquiring = False
-        self.detector.stop_grab()
-
-    def take_background(self):
-        """Grab one background spectrum."""
-
-        if hasattr(self.detector.controller, "set_shutter_value"):
-            self.detector.controller.set_shutter_value('dark', 0)
-
-        self.n_back = self.settings.child('back_averaging').value()
-        for i in range(0, self.n_back):
-            background,timestamp = self.detector.controller.grab_spectrum()
-            self.accumulate_data(background, i)
-        self.background, self.error_background = \
-            self.average_data(self.sum_data, self.squares_data, self.n_back)
-        self.have_background = True
-        self.adjust_actions()
-# temp, move this to take data, recover wl from plugin data
-        dfp = DataFromPlugins(name='Spectrograph',
-                              data=[self.background, self.error_background],
-                              dim='Data1D', labels=['background', 'error'],
-                              axes=[self.x_axis])
-        self.spectrum_viewer.show_data(dfp)
-        self.background_viewer.show_data(dfp)
-        if hasattr(self.detector.controller, "set_shutter_value"):
-            self.detector.controller.set_shutter_value('dark', 1200)
-
-    def take_reference(self):
-        """Grab one reference spectrum."""
-
-        self.detector.controller.with_sample = False
-
-        self.n_ref = self.settings.child('ref_averaging').value()
-
-        for i in range(0, self.n_back):
-            reference,timestamp = self.detector.controller.grab_spectrum()
-            self.accumulate_data(reference, i)
-        self.reference, self.error_reference = \
-            self.average_data(self.sum_data, self.squares_data, self.n_ref)
-        self.reference -= self.background
-
-        self.reference_valid_mask = self.reference > 0
-        self.have_reference = True
-        self.adjust_actions()
-        dfp = DataFromPlugins(name='Spectrograph',
-                              data=[self.reference, self.error_reference],
-                              dim='Data1D', labels=['reference', 'error'],
-                              axes=[self.x_axis])
-        self.spectrum_viewer.show_data(dfp)
-        dfp = DataFromPlugins(name='Spectrograph',
-                              data=[self.reference, self.error_reference],
-                              dim='Data1D', labels=['reference', 'error'],
-                              axes=[self.x_axis])
-        self.raw_data_viewer.show_data(dfp)
-
-        self.detector.controller.with_sample = True
 
     def save_current_data(self):
         """Save dat currently displayed on the main plot."""
@@ -480,6 +499,7 @@ def main():
     from pymodaq_gui.qt_utils import mkQApp
     from pymodaq.dashboard import create_load_dashboard
     from pymodaq.utils.gui_utils.loader_utils import create_extension
+    #from qtpy.QtCore import pyqtRemoveInputHook
     app = mkQApp(EXTENSION_NAME)
 
     win, dashboard = create_load_dashboard()
