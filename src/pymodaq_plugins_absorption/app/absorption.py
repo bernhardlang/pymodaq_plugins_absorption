@@ -13,6 +13,7 @@ from pyqtgraph import GraphicsWidget, PlotWidget
 from pymodaq.utils.data import DataToExport, DataFromPlugins
 from pymodaq_gui.utils.custom_app import CustomApp
 from pymodaq_gui.plotting.data_viewers.viewer1D import Viewer1D
+from pymodaq.utils.gui_utils.loader_utils import create_load_daq_viewer
 from pymodaq_gui.utils.dock import DockArea, Dock
 from pymodaq.control_modules.daq_viewer import DAQ_Viewer
 from pymodaq.control_modules.daq_viewer_ui.viewer_selector import SelectedModule
@@ -124,8 +125,8 @@ class SpectroApp(CustomApp):
         self.background_viewer.toolbar.hide()
 
         # separate window with raw detector data
-        self.daq_viewer_area = DockArea()
-        self.detector = DAQ_Viewer(self.daq_viewer_area, title=self.plugin)
+        self.daq_viewer_widget, self.detector = create_load_daq_viewer()
+        self.daq_viewer_widget.show(False)
         self.detector.detector = SelectedModule(DAQTypesEnum.DAQ1D, self.plugin)
         self.detector.init_hardware()
 
@@ -158,6 +159,7 @@ class SpectroApp(CustomApp):
         self.connect_action('stop', self.stop_acquiring)
         self.connect_action('background', self.take_background)
         self.connect_action('reference', self.take_reference)
+        self.connect_action('show', self.show_detector)
         self.detector.grab_done_signal.connect(self.take_data)
 
     def setup_menu(self):
@@ -270,7 +272,7 @@ class SpectroApp(CustomApp):
                     .set_icon(self.icons[action], icon_color=active)
 
     def show_detector(self, status):
-        self.daq_viewer_area.setVisible(status)
+        self.daq_viewer_widget.show(status)
 
     def average_data(self, sum_data, squares_data, samples):
         mean = sum_data / samples
@@ -492,6 +494,8 @@ def main(prog):
         else:
             raise RuntimeError("command line argument error")
         arg_pos += 1
+
+    plugin = "MockSpectro"
 
     if show_splash:
         splash_pixmap = QPixmap("splash.png")

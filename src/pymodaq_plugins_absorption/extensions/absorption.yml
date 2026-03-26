@@ -1,0 +1,40 @@
+states:
+- name: measurement
+  transitions:
+  - event: error
+    target: error
+  - event: abort
+    target: finish
+  states:
+  - name: dark
+    transitions:
+    - event: acquisition-done
+      target: reference
+  - name: reference
+    transitions:
+    - event: acquisition-done
+      target: prepare-main-loop
+  - name: prepare-main-loop
+    transitions:
+    - event: devices-ready
+      target: acquisition
+  - name: acquisition
+    transitions:
+    - event: acquisition-done
+      target: loop
+  - name: loop
+    transitions:
+    - event: next
+      target: acquisition
+    - event: scan-done
+      target: finish
+- name: error
+  transitions:
+  - event: ok
+    target: finish
+- name: finish
+  transitions:
+  - event: devices-ready
+    target: terminate
+- name: terminate
+  final: True

@@ -16,6 +16,7 @@ from pymodaq.utils.managers.modules.utils import ModuleType
 from pymodaq.control_modules.daq_viewer import DAQ_Viewer
 from pymodaq.utils.data import DataFromPlugins, Axis
 #from pymodaq.utils.data import DataToExport
+from pymodaq.control_modules.instruments import DAQTypesEnum
 
 from qtpy.QtCore import QByteArray, QSettings, QTimer
 
@@ -31,7 +32,7 @@ main_config = Config()
 plugin_config = PluginConfig()
 
 EXTENSION_NAME = 'Absorption'
-CLASS_NAME = 'Absorption'
+CLASS_NAME = 'AbsorptionClass'
 
 RAW             = 0
 WITH_BACKGROUND = 1
@@ -41,7 +42,7 @@ ABSORPTION      = 2
 
 # todo: modify the name of this class to reflect its application and change the
 # name in the main method at the end of the script
-class Absorption(CustomExt):
+class AbsorptionClass(CustomExt):
 
     # todo: if you wish to create custom Parameter and corresponding widgets. These will be
     # automatically added as children of self.settings. Morevover, the self.settings_tree will
@@ -60,7 +61,7 @@ class Absorption(CustomExt):
          'type': 'list', 'limits': list(measurement_modes.keys()),
          'tip': 'Measurement Mode'},
 #    ]
-#
+# group
 #    device_params = [
         {'name': 'integration_time', 'title': 'Integration Time [ms]',
          'type': 'float', 'min': 0.001, 'max': 10000, 'value': 50,
@@ -73,15 +74,13 @@ class Absorption(CustomExt):
         ]
 
 
-    # separate settings for detector
-    # geometry saving in PyMoDAQ config folder
     # wavelength in do_things_after_preset_set?
     # adjust menu bars
     # EXTENSION_NAME / CLASS_NAME
     # chose detector by menu <-> hard coded name
 
     def __init__(self, parent: gutils.DockArea, dashboard):
-        self.detector: DAQ_Viewer = None
+        self._detector: DAQ_Viewer = None
 
         self.have_background = False
         self.have_reference = False
@@ -104,26 +103,48 @@ class Absorption(CustomExt):
         # PyMoDAQ way of doing?
         self.adjust_actions()
 
+    @property
+    def detector(self) -> DAQ_Viewer:
+        return self._detector
+
+    @detector.setter
+    def detector(self, value: str):
+        if value in self.modules_manager.detectors_all:
+            try:
+                self._detector.grab_done_signal.disconnect(self.take_data)
+            except:
+                pass
+            self._detector = \
+                self.modules_manager.get_mod_from_name(value,
+                                                       ModuleType.Detector)
+            self._detector.grab_done_signal.connect(self.take_data)
+            self.modules_manager.selected_detectors_name = [value]
+            dte = self.modules_manager.get_det_data_list()
+            self.x_axis = dte[0].axes[0].copy()
+
+    @property
+    def det_combo(self) -> QtWidgets.QComboBox:
+        return self.get_action('spectro_name').widget
+
     def do_things_after_preset_set(self, preset_name: str):
         self.modules_manager.actuators_all = \
             self.dashboard.modules_manager.actuators_all
         self.modules_manager.detectors_all = \
             self.dashboard.modules_manager.detectors_all
 
-        self.detector = \
-            self.modules_manager.get_mod_from_name('Spectrometer',
-                                                   ModuleType.Detector)
-        self.detector.grab_done_signal.connect(self.take_data)
-        # ok here?
-        self.x_axis = Axis(label='Wavelength', units='nm',
-                           data=self.detector.controller.wavelengths, index=0)
+        self.det_combo.addItems(
+            [det.title for det in self.modules_manager.detectors_all if
+             det.detector.daq_type == DAQTypesEnum.DAQ1D])
+        self.det_combo.setCurrentText(plugin_config('spectro_name'))
 
-        self.acquisition_mode_hook = \
-            self.modules_manager.get_mod_from_name('acquisition-mode',
-                                                   ModuleType.Actuator)
-        self.acquisition_mode = ACQUIRE_SPECTRUM
-        self.acquisition_mode_hook.controller.mode_changed\
-                                        .connect(self.set_acquisition_mode)
+
+
+        # self.acquisition_mode_hook = \
+        #     self.modules_manager.get_mod_from_name('acquisition-mode',
+        #                                            ModuleType.Actuator)
+        # self.acquisition_mode = ACQUIRE_SPECTRUM
+        # self.acquisition_mode_hook.controller.mode_changed\
+        #                                 .connect(self.set_acquisition_mode)
 
     def setup_docks(self):
         # left column: essential parameters at top, small plots for dark and
@@ -170,6 +191,11 @@ class Absorption(CustomExt):
 
 
     def setup_actions(self):
+        self.add_widget('spectro_label', QtWidgets.QLabel('Spectrometer'))
+        self.add_widget('spectro_name', QtWidgets.QComboBox())
+
+        self.toolbar.addSeparator()
+
         self.add_action('acquire', 'Acquire', 'run2',
                         "Acquire", checkable=False, toolbar=self.toolbar)
         self.add_action('stop', 'Stop', 'stop2',
@@ -187,6 +213,9 @@ class Absorption(CustomExt):
         self.get_action('background').set_icon('brightness_3', icon_color=self.get_theme().orange)
 
     def connect_things(self):
+        self.det_combo.currentTextChanged.connect(lambda value: setattr(self, 'detector', value))
+
+
         #self.quit_action.triggered.connect(self.mainwindow.close)
         # self.connect_action('save', self.save_current_data)
         #self.connect_action('show', self.show_detector)
@@ -256,6 +285,7 @@ class Absorption(CustomExt):
                 self.settings[name] = value
         
     def write_settings(self, qt_settings):
+        config_path = pymodaq.utils.config.get_set_layout_path(user=True)
         qt_settings.setValue("geometry", self.mainwindow.saveGeometry())
         qt_settings.setValue("dockarea", self.dockarea.saveState())
         qt_settings.setValue("settings-header-0",
@@ -334,7 +364,7 @@ class Absorption(CustomExt):
         """Start acquisition"""
 
         self.docks['settings'].setEnabled(False)
-        self.get_action("acquire"].setEnabled(False)
+        self.get_action("acquire").setEnabled(False)
         self.get_action("stop").setEnabled(True)
         self.acquiring = True
         self.n_samples = 0
@@ -516,11 +546,13 @@ def main():
 
     win, dashboard = create_load_dashboard()
     win.mainwindow.setVisible(False)
-    dashboard.preset_manager.entry = 'absorption'
-    dashboard.preset_manager.execute_entry()
 
-    win_ext, scan = create_extension(dashboard, Absorption)
+    win_ext, scan = create_extension(dashboard, AbsorptionClass)
     win_ext.show()
+
+    scan.preset_manager.entry = 'absorption'
+    scan.preset_manager.execute_entry()
+
 
     sys.exit(app.exec())
 
