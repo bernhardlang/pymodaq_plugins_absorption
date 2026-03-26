@@ -309,7 +309,7 @@ class Absorption(CustomExt):
                     .set_icon('brightness_3', icon_color=self.get_theme().orange)
             else:
                 self.get_action('reference').set_icon('brightness_3')
-            
+
     def set_acquisition_mode(self, mode: int):
         # could we have a racing condition here?
         if self.acquisition_mode != mode:

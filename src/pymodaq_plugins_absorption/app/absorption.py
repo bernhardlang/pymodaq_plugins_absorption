@@ -53,7 +53,7 @@ class SpectroApp(CustomApp):
 
     icons = { 'acquire': 'run2', 'background': 'brightness_3',
               'reference': 'lightbulb' }
-    
+
     app_name = "absorption"
 
     def __init__(self, parent: DockArea, plugin, main_window=None):
