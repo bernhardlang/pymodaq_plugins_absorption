@@ -45,6 +45,9 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Software Development :: User Interfaces",
 ]
+[project.scripts]
+absorption = "pymodaq_plugins_absorption.extensions.absorption:main"
+
 
 [build-system]
 requires = [

@@ -37,7 +37,7 @@ class DAQ_Move_AcquisitionMode(DAQ_Move_base):
     ] + comon_parameters_fun(is_multiaxes)
 
     def ini_attributes(self):
-        self.controller: DAQ_Move_AbsorptionMode = None
+        self.controller: 'DAQ_Move_AcquisitionMode' = None
 
     def get_actuator_value(self):
         return acquisition_modes[self.settings['acquisition_mode']]
@@ -48,7 +48,7 @@ class DAQ_Move_AcquisitionMode(DAQ_Move_base):
     def commit_settings(self, param: Parameter):
         # execution doesn't get here when params are changed by configurator
         # bug or feature?
-        if param.name() == acquisition_mode:
+        if param.name() == 'acquisition_mode':
             self.mode_changed.emit(param.value())
 
     def ini_stage(self, controller=None):

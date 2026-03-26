@@ -184,6 +184,8 @@ class Absorption(CustomExt):
                         checkable=True, toolbar=self.toolbar)
         self._actions["stop"].setEnabled(False)
 
+        self.get_action('background').set_icon('brightness_3', icon_color=self.get_theme().orange)
+
     def connect_things(self):
         #self.quit_action.triggered.connect(self.mainwindow.close)
         # self.connect_action('save', self.save_current_data)
@@ -285,21 +287,31 @@ class Absorption(CustomExt):
         a background).
         """
         if self.measurement_mode == RAW:
-            self._actions["acquire"].setEnabled(True)
-            self._actions["background"].setEnabled(False)
-            self._actions["reference"].setEnabled(False)
-        if self.measurement_mode == WITH_BACKGROUND:
-            self._actions["acquire"].setEnabled(self.have_background)
-            self._actions["background"].setEnabled(True)
-            self._actions["reference"].setEnabled(False)
-        if self.measurement_mode == ABSORPTION:
-            self._actions["acquire"].setEnabled(self.have_reference)
-            self._actions["background"].setEnabled(True)
-            self._actions["reference"].setEnabled(self.have_background)
-
+            self.set_action_enabled('acquire', True)
+            self.get_action("acquire").setEnabled(True)
+            self.get_action("background").setEnabled(False)
+            self.get_action("reference").setEnabled(False)
+        elif self.measurement_mode == WITH_BACKGROUND:
+            self.get_action("acquire").setEnabled(self.have_background)
+            self.get_action("background").setEnabled(True)
+            if self.have_background:
+                self.get_action('background')\
+                    .set_icon('brightness_3', icon_color=self.get_theme().orange)
+            else:
+                self.get_action('background').set_icon('brightness_3')
+            self.get_action("reference").setEnabled(False)
+        elif self.measurement_mode == ABSORPTION:
+            self.get_action("acquire").setEnabled(self.have_reference)
+            self.get_action("background").setEnabled(True)
+            self.get_action("reference").setEnabled(self.have_background)
+            if self.have_reference:
+                self.get_action('reference')\
+                    .set_icon('brightness_3', icon_color=self.get_theme().orange)
+            else:
+                self.get_action('reference').set_icon('brightness_3')
+            
     def set_acquisition_mode(self, mode: int):
         # could we have a racing condition here?
-        print(f'set mode to {mode}')
         if self.acquisition_mode != mode:
             self.acquisition_mode = mode
             self.detector.stop_grab()
@@ -322,8 +334,8 @@ class Absorption(CustomExt):
         """Start acquisition"""
 
         self.docks['settings'].setEnabled(False)
-        self._actions["acquire"].setEnabled(False)
-        self._actions["stop"].setEnabled(True)
+        self.get_action("acquire"].setEnabled(False)
+        self.get_action("stop").setEnabled(True)
         self.acquiring = True
         self.n_samples = 0
         self.detector.controller.with_sample = True
@@ -334,8 +346,8 @@ class Absorption(CustomExt):
 
     def stop_acquiring(self):
         self.docks['settings'].setEnabled(True)
-        self._actions["acquire"].setEnabled(True)
-        self._actions["stop"].setEnabled(False)
+        self.get_action("acquire").setEnabled(True)
+        self.get_action("stop").setEnabled(False)
         self.acquiring = False
         self.detector.stop_grab()
 
@@ -504,6 +516,8 @@ def main():
 
     win, dashboard = create_load_dashboard()
     win.mainwindow.setVisible(False)
+    dashboard.preset_manager.entry = 'absorption'
+    dashboard.preset_manager.execute_entry()
 
     win_ext, scan = create_extension(dashboard, Absorption)
     win_ext.show()

@@ -51,6 +51,9 @@ class SpectroApp(CustomApp):
 
     settings_entries = [param['name'] for param in params]
 
+    icons = { 'acquire': 'run2', 'background': 'brightness_3',
+              'reference': 'lightbulb' }
+    
     app_name = "absorption"
 
     def __init__(self, parent: DockArea, plugin, main_window=None):
@@ -145,7 +148,7 @@ class SpectroApp(CustomApp):
                         checkable=False, toolbar=self.toolbar)        
         self.add_action('show', 'Show/hide', 'read2', "Show Hide DAQViewer",
                         checkable=True, toolbar=self.toolbar)
-        self._actions["stop"].setEnabled(False)
+        self.get_action("stop").setEnabled(False)
 
     def connect_things(self):
         self.quit_action.triggered.connect(self.mainwindow.close)
@@ -240,18 +243,31 @@ class SpectroApp(CustomApp):
         Acquisition in absorption mode needs a reference (and therefore also
         a background).
         """
-        if self.measurement_mode == RAW:
-            self._actions["acquire"].setEnabled(True)
-            self._actions["background"].setEnabled(False)
-            self._actions["reference"].setEnabled(False)
-        if self.measurement_mode == WITH_BACKGROUND:
-            self._actions["acquire"].setEnabled(self.have_background)
-            self._actions["background"].setEnabled(True)
-            self._actions["reference"].setEnabled(False)
-        if self.measurement_mode == ABSORPTION:
-            self._actions["acquire"].setEnabled(self.have_reference)
-            self._actions["background"].setEnabled(True)
-            self._actions["reference"].setEnabled(self.have_background)
+        def icon_color(mandatory: bool):
+            return self.get_theme().orange if mandatory \
+                else self.get_theme().primary
+
+        modes = {
+            RAW: { 'acquire': True, 'background': False, 'reference': False },
+            WITH_BACKGROUND:
+            { 'acquire': self.have_background,
+              'background': icon_color(not self.have_background),
+              'reference': False },
+            ABSORPTION:
+            { 'acquire': self.have_reference,
+              'background': icon_color(not self.have_background),
+              'reference':
+              icon_color(not self.have_reference) if self.have_background \
+              else False },
+        }
+
+        for action,active in modes[self.measurement_mode].items():
+            if type(active) == bool:
+                self.set_action_enabled(action, active)
+            else:
+                self.set_action_enabled(action, True)
+                self.get_action(action)\
+                    .set_icon(self.icons[action], icon_color=active)
 
     def show_detector(self, status):
         self.daq_viewer_area.setVisible(status)
@@ -326,8 +342,8 @@ class SpectroApp(CustomApp):
         """Start acquisition"""
 
         self.docks['settings'].setEnabled(False)
-        self._actions["acquire"].setEnabled(False)
-        self._actions["stop"].setEnabled(True)
+        self.get_action("acquire").setEnabled(False)
+        self.get_action("stop").setEnabled(True)
         self.acquiring = True
         self.n_average = self.settings.child('averaging').value()
         self.n_samples = 0
@@ -335,8 +351,8 @@ class SpectroApp(CustomApp):
 
     def stop_acquiring(self):
         self.docks['settings'].setEnabled(True)
-        self._actions["acquire"].setEnabled(True)
-        self._actions["stop"].setEnabled(False)
+        self.get_action("acquire").setEnabled(True)
+        self.get_action("stop").setEnabled(False)
         self.acquiring = False
         self.detector.stop_grab()
 
